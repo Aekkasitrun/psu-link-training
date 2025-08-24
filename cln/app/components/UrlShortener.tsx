@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import {
   Box,
@@ -18,11 +20,11 @@ import { useIntl } from 'react-intl';
 import { linkService } from '../services/linkService';
 import type { LinkEntry } from '../types/link';
 import { useToastStore } from '../stores/toast';
+import QRCode from 'react-qr-code';
 
 const UrlShortener: React.FC = () => {
   const [url, setUrl] = useState<string>('');
   const [shortenedUrl, setShortenedUrl] = useState<string>('');
-  const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const { formatMessage } = useIntl();
@@ -48,12 +50,9 @@ const UrlShortener: React.FC = () => {
       const linkData = await linkService.createLink({ originalUrl: url });
       
       // Construct the shortened URL
-      const shortUrl = `${window.location.origin}/${linkData.shortCode}`;
+      // Based on the project setup, shortened URLs should be accessible at https://cln.psu.ac.th/{shortCode}
+      const shortUrl = `https://cln.psu.ac.th/${linkData.shortCode}`;
       setShortenedUrl(shortUrl);
-      
-      // Set QR code URL - assuming the API provides a way to generate QR codes
-      // This might need to be updated based on how the API actually generates QR codes
-      setQrCodeUrl(`${window.location.origin}/qr/${linkData.shortCode}`);
       
       showToast('Link shortened successfully!', 'success');
     } catch (err: any) {
@@ -147,16 +146,11 @@ const UrlShortener: React.FC = () => {
             }}
           />
           
-          <Card sx={{ maxWidth: 300, margin: '0 auto' }}>
-            <CardMedia
-              component="img"
-              height="300"
-              image={qrCodeUrl || `${window.location.origin}/qr/default`}
-              alt="QR Code"
-              onError={(e) => {
-                // Fallback to default QR code if the specific one fails to load
-                (e.target as HTMLImageElement).src = `${window.location.origin}/qr/default`;
-              }}
+          <Card sx={{ maxWidth: 300, margin: '0 auto', padding: 2 }}>
+            <QRCode
+              value={shortenedUrl}
+              size={256}
+              style={{ width: '100%', height: 'auto' }}
             />
           </Card>
         </Box>
