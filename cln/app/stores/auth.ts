@@ -21,12 +21,22 @@ export interface LoginResponse {
   refresh_token: string;
 }
 
+export interface UserInfo {
+  id: number;
+  username: string;
+  displayName: string;
+  email?: string;
+  isAdmin: boolean;
+  // Add other user properties as needed based on API response
+}
+
 export interface User {
   id: string;
   username: string;
   email?: string;
   webAllowed?: boolean;
   isAdmin?: boolean;
+  displayName?: string;
 }
 
 export interface OidcVerifyTokenResponse {
@@ -200,6 +210,8 @@ interface AuthState {
   getProfile: () => Promise<User | null>;
   logout: () => Promise<void>;
   clearError: () => void;
+  // Verification method for ProtectedRoute
+  verifyAuth: () => Promise<boolean>;
   // OIDC methods
   isOidcEnabled: () => boolean;
   loginWithOidc: () => Promise<void>;
@@ -233,14 +245,17 @@ const useAuthStore = create<AuthState>()(
           
           try {
             // First authenticate (tokens will be set as cookies by server)
-            await api.post<LoginResponse>('/auth/login', { username, password });
+            const response = await api.post<LoginResponse>('/auth/login', { username, password });
+            
+            // Extract tokens from response
+            const { access_token, refresh_token } = response.data;
             
             // Load user profile to verify authentication
             const user = await get().loadUserProfile();
             
-            // Check if the user has web access
-            if (!user || user.webAllowed === false) {
-              // User doesn't have web access permission
+            // Check if we got user data
+            if (!user) {
+              // User doesn't have web access permission or user data not found
               set({
                 isAuthenticated: false,
                 isLoading: false,
@@ -250,7 +265,7 @@ const useAuthStore = create<AuthState>()(
               return false;
             }
             
-            // User has web access, complete login
+            // User authenticated successfully
             set({
               isAuthenticated: true,
               isLoading: false,
@@ -259,9 +274,11 @@ const useAuthStore = create<AuthState>()(
             
             return true;
           } catch (error: any) {
+            console.error('Login error:', error);
             set({
               isLoading: false,
-              error: error.response?.data?.message || AUTH_ERRORS.LOGIN_FAILED,
+              error: error.response?.status === 401 ? AUTH_ERRORS.UNAUTHORIZED : 
+                     error.response?.data?.message || AUTH_ERRORS.LOGIN_FAILED,
               isAuthenticated: false,
             });
             return false;
@@ -272,9 +289,22 @@ const useAuthStore = create<AuthState>()(
         loadUserProfile: async () => {
           try {          
             const response = await api.get('/auth/me/info');
-            const user = response.data.data;
-            set({ user });
-            return user;
+            // Assuming the API returns user info directly or in a data field
+            const userData = response.data?.data || response.data;
+            
+            if (userData) {
+              const user: User = {
+                id: userData.id?.toString() || '',
+                username: userData.username || '',
+                displayName: userData.displayName || userData.username || '',
+                email: userData.email,
+                webAllowed: true, // Default to true since this isn't in the API spec
+                isAdmin: userData.isAdmin || false
+              };
+              set({ user });
+              return user;
+            }
+            return null;
           } catch (error) {
             console.error('Failed to load user profile', error);
             return null;
@@ -285,9 +315,19 @@ const useAuthStore = create<AuthState>()(
         getProfile: async () => {
           try {
             const response = await api.get('/auth/me/info');
-            const user = response.data.data;
+            // Assuming the API returns user info directly or in a data field
+            const userData = response.data?.data || response.data;
             
-            if (user) {
+            if (userData) {
+              const user: User = {
+                id: userData.id?.toString() || '',
+                username: userData.username || '',
+                displayName: userData.displayName || userData.username || '',
+                email: userData.email,
+                webAllowed: true, // Default to true since this isn't in the API spec
+                isAdmin: userData.isAdmin || false
+              };
+              
               set({ 
                 isAuthenticated: true, 
                 user,
@@ -336,6 +376,24 @@ const useAuthStore = create<AuthState>()(
         
         // Clear error
         clearError: () => set({ error: null }),
+        
+        // Verify authentication status
+        verifyAuth: async () => {
+          try {
+            // Try to get user profile to verify authentication
+            const user = await get().getProfile();
+            return !!user;
+          } catch (error) {
+            console.error('Auth verification failed:', error);
+            // If there's an error, we're not authenticated
+            set({ 
+              isAuthenticated: false, 
+              user: null,
+              error: null
+            });
+            return false;
+          }
+        },
         
         // OIDC methods
         isOidcEnabled: () => {
